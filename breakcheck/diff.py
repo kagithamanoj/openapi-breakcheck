@@ -2,8 +2,8 @@
 
 A breaking change is anything that can break an existing API client:
 removed paths or operations, removed or newly-required parameters,
-narrowed enums, changed types, removed or newly-required request bodies, or
-removed or narrowed responses.
+narrowed enums, changed types, removed or newly-required request bodies,
+removed or narrowed responses, or removed response headers.
 """
 
 from __future__ import annotations
@@ -427,6 +427,22 @@ def _diff_responses(
                     (new_media or {}).get("schema") or {},
                 )
             )
+        # Header names are case-insensitive, so "X-Total-Count" and
+        # "x-total-count" are the same header; only a name missing in any
+        # casing counts as removed.
+        old_headers = (old_resp or {}).get("headers") or {}
+        new_header_names = {
+            str(name).lower() for name in ((new_resp or {}).get("headers") or {})
+        }
+        for name in old_headers:
+            if str(name).lower() not in new_header_names:
+                changes.append(
+                    BreakingChange(
+                        "removed-response-header",
+                        f"{loc} header '{name}'",
+                        f"response header '{name}' was removed",
+                    )
+                )
     return changes
 
 

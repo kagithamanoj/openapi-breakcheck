@@ -20,6 +20,7 @@ and get a plain list of everything that can break an existing client.
 - Request-body schema type changes
 - Request-body property type changes and narrowed enums
 - Removed responses and response content types
+- Removed response headers
 - Response schema type changes
 - Removed required response properties
 - Response property type changes and narrowed enums

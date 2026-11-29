@@ -15,11 +15,14 @@ def make_op(params=None, request_body=None, responses=None):
     return op
 
 
-def response(status="200", schema=None, media="application/json"):
+def response(status="200", schema=None, media="application/json", headers=None):
     content = {}
     if schema is not None:
         content = {media: {"schema": schema}}
-    return {status: {"description": "ok", "content": content}}
+    resp = {status: {"description": "ok", "content": content}}
+    if headers is not None:
+        resp[status]["headers"] = headers
+    return resp
 
 
 def param(name, where="query", required=False, ptype="string", enum=None):
@@ -851,6 +854,201 @@ def test_removed_response_media_type():
     changes = diff_specs(old, new)
     assert [c.kind for c in changes] == ["removed-response-media-type"]
     assert "text/plain" in changes[0].detail
+
+
+def test_removed_response_header():
+    old = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={
+                            "X-Total-Count": {"schema": {"type": "integer"}},
+                            "X-Rate-Limit": {"schema": {"type": "integer"}},
+                        }
+                    )
+                )
+            }
+        }
+    }
+    new = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={"X-Rate-Limit": {"schema": {"type": "integer"}}}
+                    )
+                )
+            }
+        }
+    }
+    changes = diff_specs(old, new)
+    assert [c.kind for c in changes] == ["removed-response-header"]
+    assert "X-Total-Count" in changes[0].location
+    assert "X-Total-Count" in changes[0].detail
+    assert "response '200'" in changes[0].location
+
+
+def test_removed_response_header_multiple():
+    old = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={
+                            "X-Total-Count": {"schema": {"type": "integer"}},
+                            "X-Page": {"schema": {"type": "integer"}},
+                        }
+                    )
+                )
+            }
+        }
+    }
+    new = {
+        "paths": {
+            "/u": {
+                "get": make_op(responses=response(headers={}))
+            }
+        }
+    }
+    changes = diff_specs(old, new)
+    assert [c.kind for c in changes] == [
+        "removed-response-header",
+        "removed-response-header",
+    ]
+    assert {c.location.split("header ")[1] for c in changes} == {
+        "'X-Total-Count'",
+        "'X-Page'",
+    }
+
+
+def test_added_response_header_is_fine():
+    old = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={"X-Rate-Limit": {"schema": {"type": "integer"}}}
+                    )
+                )
+            }
+        }
+    }
+    new = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={
+                            "X-Rate-Limit": {"schema": {"type": "integer"}},
+                            "X-Total-Count": {"schema": {"type": "integer"}},
+                        }
+                    )
+                )
+            }
+        }
+    }
+    assert diff_specs(old, new) == []
+
+
+def test_response_header_case_change_is_fine():
+    old = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={"X-Total-Count": {"schema": {"type": "integer"}}}
+                    )
+                )
+            }
+        }
+    }
+    new = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={"x-total-count": {"schema": {"type": "integer"}}}
+                    )
+                )
+            }
+        }
+    }
+    assert diff_specs(old, new) == []
+
+
+def test_removed_response_header_only_on_that_status():
+    old = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses={
+                        **response(
+                            "200",
+                            headers={
+                                "X-Total-Count": {"schema": {"type": "integer"}}
+                            },
+                        ),
+                        **response(
+                            "404",
+                            headers={
+                                "X-Error-Code": {"schema": {"type": "string"}}
+                            },
+                        ),
+                    }
+                )
+            }
+        }
+    }
+    new = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses={
+                        **response("200"),
+                        **response(
+                            "404",
+                            headers={
+                                "X-Error-Code": {"schema": {"type": "string"}}
+                            },
+                        ),
+                    }
+                )
+            }
+        }
+    }
+    changes = diff_specs(old, new)
+    assert [c.kind for c in changes] == ["removed-response-header"]
+    assert "response '200'" in changes[0].location
+
+
+def test_removed_response_does_not_double_report_headers():
+    old = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses={
+                        **response(
+                            "200",
+                            headers={
+                                "X-Total-Count": {"schema": {"type": "integer"}}
+                            },
+                        ),
+                        **response("404"),
+                    }
+                )
+            }
+        }
+    }
+    new = {
+        "paths": {
+            "/u": {
+                "get": make_op(responses=response("404"))
+            }
+        }
+    }
+    changes = diff_specs(old, new)
+    assert [c.kind for c in changes] == ["removed-response"]
 
 
 def test_cli_exit_codes(tmp_path):
