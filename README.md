@@ -19,6 +19,8 @@ and get a plain list of everything that can break an existing client.
 - Removed required request-body properties
 - Request-body schema type changes
 - Request-body property type changes and narrowed enums
+- Request-body schema changes in every shared content type (an endpoint
+  that accepts both JSON and XML is checked in both, not just the first)
 - Removed responses and response content types
 - Removed response headers
 - Response schema type changes

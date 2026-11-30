@@ -371,9 +371,23 @@ def _diff_request_body(
                 )
             )
     if old_body and new_body:
-        old_schema = _first_schema(old_body)
-        new_schema = _first_schema(new_body)
-        changes.extend(_diff_request_body_schema(label, old_schema, new_schema))
+        # Diff the schema of every media type the two specs share, not
+        # just the first one: an endpoint that accepts both JSON and XML
+        # can break XML clients while the JSON schema stays identical.
+        # With a single shared media type the location stays the plain
+        # operation label, as before; with several, the media type is
+        # named so findings from different schemas stay distinct.
+        shared_media = [m for m in old_content if m in new_content]
+        multi = len(shared_media) > 1
+        for media in shared_media:
+            old_schema = (old_content[media] or {}).get("schema") or {}
+            new_schema = (new_content[media] or {}).get("schema") or {}
+            loc = label
+            if multi:
+                loc = f"{label} request body content '{media}'"
+            changes.extend(
+                _diff_request_body_schema(loc, old_schema, new_schema)
+            )
     return changes
 
 
@@ -381,15 +395,6 @@ def _diff_request_body_schema(
     loc: str, old_schema: dict, new_schema: dict
 ) -> list[BreakingChange]:
     return _diff_schema(loc, old_schema, new_schema, _SCHEMA_KINDS["request-body"])
-
-
-def _first_schema(body: dict) -> dict:
-    content = body.get("content") or {}
-    for media in content.values():
-        schema = (media or {}).get("schema")
-        if schema:
-            return schema
-    return {}
 
 
 def _diff_responses(

@@ -602,6 +602,126 @@ def test_removed_request_body_media_type_and_schema_change():
     ]
 
 
+def test_request_body_schema_change_in_second_media_type():
+    # The schema of every shared media type is diffed, not just the
+    # first: only the XML schema changes here, the JSON schema is
+    # identical, and the change must still be reported.
+    def body(count_type):
+        return {
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {"count": {"type": "integer"}},
+                    }
+                },
+                "application/xml": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {"count": {"type": count_type}},
+                    }
+                },
+            }
+        }
+
+    old = {"paths": {"/u": {"post": make_op(request_body=body("integer"))}}}
+    new = {"paths": {"/u": {"post": make_op(request_body=body("string"))}}}
+    changes = diff_specs(old, new)
+    assert [c.kind for c in changes] == ["request-body-prop-type-changed"]
+    assert "application/xml" in changes[0].location
+    assert "'count'" in changes[0].location
+
+
+def test_request_body_schema_change_in_first_of_two_media_types():
+    def body(count_type):
+        return {
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {"count": {"type": count_type}},
+                    }
+                },
+                "application/xml": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {"count": {"type": "integer"}},
+                    }
+                },
+            }
+        }
+
+    old = {"paths": {"/u": {"post": make_op(request_body=body("integer"))}}}
+    new = {"paths": {"/u": {"post": make_op(request_body=body("string"))}}}
+    changes = diff_specs(old, new)
+    assert [c.kind for c in changes] == ["request-body-prop-type-changed"]
+    assert "application/json" in changes[0].location
+
+
+def test_request_body_schema_change_in_both_media_types():
+    def body(count_type):
+        return {
+            "content": {
+                m: {
+                    "schema": {
+                        "type": "object",
+                        "properties": {"count": {"type": count_type}},
+                    }
+                }
+                for m in ["application/json", "application/xml"]
+            }
+        }
+
+    old = {"paths": {"/u": {"post": make_op(request_body=body("integer"))}}}
+    new = {"paths": {"/u": {"post": make_op(request_body=body("string"))}}}
+    changes = diff_specs(old, new)
+    assert [c.kind for c in changes] == [
+        "request-body-prop-type-changed",
+        "request-body-prop-type-changed",
+    ]
+    assert {c.location for c in changes} == {
+        "POST /u request body content 'application/json' body property 'count'",
+        "POST /u request body content 'application/xml' body property 'count'",
+    }
+
+
+def test_request_body_schema_change_keeps_plain_location_with_one_media_type():
+    schema = lambda ptype: {
+        "type": "object",
+        "properties": {"count": {"type": ptype}},
+    }
+    body = lambda ptype: {
+        "content": {"application/json": {"schema": schema(ptype)}}
+    }
+    old = {"paths": {"/u": {"post": make_op(request_body=body("integer"))}}}
+    new = {"paths": {"/u": {"post": make_op(request_body=body("string"))}}}
+    changes = diff_specs(old, new)
+    assert [c.kind for c in changes] == ["request-body-prop-type-changed"]
+    assert changes[0].location == "POST /u body property 'count'"
+
+
+def test_unchanged_second_media_type_is_fine():
+    body = {
+        "content": {
+            "application/json": {
+                "schema": {
+                    "type": "object",
+                    "properties": {"count": {"type": "integer"}},
+                }
+            },
+            "application/xml": {
+                "schema": {
+                    "type": "object",
+                    "properties": {"count": {"type": "integer"}},
+                }
+            },
+        }
+    }
+    old = {"paths": {"/u": {"post": make_op(request_body=body)}}}
+    new = {"paths": {"/u": {"post": make_op(request_body=body)}}}
+    assert diff_specs(old, new) == []
+
+
 def test_removed_optional_body_prop_is_fine():
     schema = lambda props: {"type": "object", "properties": props}
     body = lambda props: {
