@@ -3,7 +3,8 @@
 A breaking change is anything that can break an existing API client:
 removed paths or operations, removed or newly-required parameters,
 narrowed enums, changed types, removed or newly-required request bodies,
-removed or narrowed responses, or removed response headers.
+removed or narrowed responses, removed response headers, or an operation
+that newly requires authentication.
 """
 
 from __future__ import annotations
@@ -70,11 +71,57 @@ def _schema_type(schema: dict) -> str:
     return (schema or {}).get("type", "any")
 
 
+def _effective_security(operation: dict, global_security) -> list | None:
+    """Security requirements applying to an operation.
+
+    An operation's own `security` list overrides the spec-level one, and
+    an explicit empty list means the operation is open even when the spec
+    requires auth. Absent on both levels means no auth is required.
+    """
+    if "security" in (operation or {}):
+        return operation.get("security")
+    return global_security
+
+
+def _requires_auth(security) -> bool:
+    """True when the effective security list forces authentication.
+
+    A non-empty list of non-empty requirements means a client must
+    authenticate. An empty requirement ({}) is the spec's way to make auth
+    optional, so a list containing one does not force it; a missing or
+    empty list means the operation is open.
+    """
+    if not isinstance(security, list) or not security:
+        return False
+    return all(isinstance(req, dict) and req for req in security)
+
+
+def _diff_security(
+    label: str, old_security, new_security
+) -> list[BreakingChange]:
+    """Flag an operation that newly requires authentication.
+
+    Clients calling the operation without credentials break once auth is
+    required. Removing auth, or leaving it unchanged, is not breaking.
+    """
+    if _requires_auth(old_security) or not _requires_auth(new_security):
+        return []
+    schemes = sorted({name for req in new_security for name in (req or {})})
+    detail = "operation now requires authentication"
+    if schemes:
+        detail += f" ({', '.join(schemes)})"
+    return [
+        BreakingChange("added-security-requirement", label, detail),
+    ]
+
+
 def diff_specs(old: dict, new: dict) -> list[BreakingChange]:
     """Return the list of breaking changes going from old spec to new spec."""
     changes: list[BreakingChange] = []
     old_paths = old.get("paths") or {}
     new_paths = new.get("paths") or {}
+    old_security = old.get("security")
+    new_security = new.get("security")
     for path, old_item in old_paths.items():
         new_item = new_paths.get(path)
         if new_item is None:
@@ -93,6 +140,13 @@ def diff_specs(old: dict, new: dict) -> list[BreakingChange]:
                     BreakingChange("removed-operation", label, "operation was removed")
                 )
                 continue
+            changes.extend(
+                _diff_security(
+                    label,
+                    _effective_security(old_op, old_security),
+                    _effective_security(new_op, new_security),
+                )
+            )
             changes.extend(
                 _diff_parameters(
                     label,

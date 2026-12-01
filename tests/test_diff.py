@@ -4,7 +4,7 @@ from breakcheck import diff_specs
 from breakcheck.cli import main
 
 
-def make_op(params=None, request_body=None, responses=None):
+def make_op(params=None, request_body=None, responses=None, security=None):
     op = {}
     if params is not None:
         op["parameters"] = params
@@ -12,6 +12,8 @@ def make_op(params=None, request_body=None, responses=None):
         op["requestBody"] = request_body
     if responses is not None:
         op["responses"] = responses
+    if security is not None:
+        op["security"] = security
     return op
 
 
@@ -1766,3 +1768,122 @@ def test_unchanged_param_array_items_is_fine():
         }
     }
     assert diff_specs(old, new) == []
+
+
+def test_operation_newly_requiring_auth_is_flagged():
+    old = {"paths": {"/u": {"get": make_op()}}}
+    new = {
+        "paths": {"/u": {"get": make_op(security=[{"ApiKeyAuth": []}])}}
+    }
+    changes = diff_specs(old, new)
+    assert [c.kind for c in changes] == ["added-security-requirement"]
+    assert changes[0].location == "GET /u"
+    assert "ApiKeyAuth" in changes[0].detail
+
+
+def test_operation_auth_unchanged_is_fine():
+    sec = [{"ApiKeyAuth": []}]
+    old = {"paths": {"/u": {"get": make_op(security=sec)}}}
+    new = {"paths": {"/u": {"get": make_op(security=sec)}}}
+    assert diff_specs(old, new) == []
+
+
+def test_operation_auth_removed_is_not_breaking():
+    old = {
+        "paths": {"/u": {"get": make_op(security=[{"ApiKeyAuth": []}])}}
+    }
+    new = {"paths": {"/u": {"get": make_op()}}}
+    assert diff_specs(old, new) == []
+
+
+def test_global_security_newly_added_flags_open_operations():
+    old = {"paths": {"/u": {"get": make_op()}}}
+    new = {
+        "security": [{"ApiKeyAuth": []}],
+        "paths": {"/u": {"get": make_op()}},
+    }
+    changes = diff_specs(old, new)
+    assert [c.kind for c in changes] == ["added-security-requirement"]
+    assert changes[0].location == "GET /u"
+
+
+def test_global_security_unchanged_is_fine():
+    old = {
+        "security": [{"ApiKeyAuth": []}],
+        "paths": {"/u": {"get": make_op()}},
+    }
+    new = {
+        "security": [{"ApiKeyAuth": []}],
+        "paths": {"/u": {"get": make_op()}},
+    }
+    assert diff_specs(old, new) == []
+
+
+def test_operation_opting_out_of_global_security_stays_open():
+    old = {
+        "security": [{"ApiKeyAuth": []}],
+        "paths": {"/u": {"get": make_op(security=[])}},
+    }
+    new = {
+        "security": [{"ApiKeyAuth": []}],
+        "paths": {"/u": {"get": make_op(security=[])}},
+    }
+    assert diff_specs(old, new) == []
+
+
+def test_operation_dropping_its_opt_out_is_flagged():
+    old = {
+        "security": [{"ApiKeyAuth": []}],
+        "paths": {"/u": {"get": make_op(security=[])}},
+    }
+    new = {
+        "security": [{"ApiKeyAuth": []}],
+        "paths": {"/u": {"get": make_op()}},
+    }
+    changes = diff_specs(old, new)
+    assert [c.kind for c in changes] == ["added-security-requirement"]
+    assert changes[0].location == "GET /u"
+
+
+def test_empty_security_requirement_means_auth_optional():
+    old = {"paths": {"/u": {"get": make_op()}}}
+    new = {"paths": {"/u": {"get": make_op(security=[{}])}}}
+    assert diff_specs(old, new) == []
+
+
+def test_optional_alternative_keeps_operation_open():
+    old = {"paths": {"/u": {"get": make_op()}}}
+    new = {
+        "paths": {
+            "/u": {"get": make_op(security=[{}, {"ApiKeyAuth": []}])}
+        }
+    }
+    assert diff_specs(old, new) == []
+
+
+def test_new_security_names_all_schemes_in_detail():
+    old = {"paths": {"/u": {"get": make_op()}}}
+    new = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    security=[{"ApiKeyAuth": [], "OAuth2": ["read"]}]
+                )
+            }
+        }
+    }
+    changes = diff_specs(old, new)
+    assert [c.kind for c in changes] == ["added-security-requirement"]
+    assert "ApiKeyAuth" in changes[0].detail
+    assert "OAuth2" in changes[0].detail
+
+
+def test_cli_reports_added_security_requirement(tmp_path, capsys):
+    old = {"openapi": "3.0.0", "paths": {"/u": {"get": {}}}}
+    new = {
+        "openapi": "3.0.0",
+        "paths": {"/u": {"get": {"security": [{"ApiKeyAuth": []}]}}},
+    }
+    old_p, new_p = _write_specs(tmp_path, old, new)
+    assert main([str(old_p), str(new_p)]) == 1
+    assert "[added-security-requirement] GET /u" in capsys.readouterr().out

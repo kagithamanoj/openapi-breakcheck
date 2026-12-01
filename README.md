@@ -6,6 +6,9 @@ and get a plain list of everything that can break an existing client.
 ## What it detects
 
 - Removed paths and operations
+- Operations that newly require authentication (an open endpoint that
+  gains a security requirement, including one inherited from spec-level
+  security; removing auth or leaving it unchanged passes)
 - Removed required parameters
 - Newly added required parameters
 - Parameters that changed from optional to required
