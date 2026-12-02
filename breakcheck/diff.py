@@ -3,8 +3,8 @@
 A breaking change is anything that can break an existing API client:
 removed paths or operations, removed or newly-required parameters,
 narrowed enums, changed types, removed or newly-required request bodies,
-removed or narrowed responses, removed response headers, or an operation
-that newly requires authentication.
+removed or narrowed responses, removed response headers, response header
+schema changes, or an operation that newly requires authentication.
 """
 
 from __future__ import annotations
@@ -488,13 +488,16 @@ def _diff_responses(
             )
         # Header names are case-insensitive, so "X-Total-Count" and
         # "x-total-count" are the same header; only a name missing in any
-        # casing counts as removed.
+        # casing counts as removed, and a surviving header's schema is
+        # diffed under its old name.
         old_headers = (old_resp or {}).get("headers") or {}
-        new_header_names = {
-            str(name).lower() for name in ((new_resp or {}).get("headers") or {})
+        new_headers_by_name = {
+            str(name).lower(): header
+            for name, header in ((new_resp or {}).get("headers") or {}).items()
         }
         for name in old_headers:
-            if str(name).lower() not in new_header_names:
+            new_header = new_headers_by_name.get(str(name).lower())
+            if new_header is None:
                 changes.append(
                     BreakingChange(
                         "removed-response-header",
@@ -502,6 +505,51 @@ def _diff_responses(
                         f"response header '{name}' was removed",
                     )
                 )
+                continue
+            changes.extend(
+                _diff_response_header_schema(
+                    f"{loc} header '{name}'",
+                    (old_headers[name] or {}).get("schema") or {},
+                    (new_header or {}).get("schema") or {},
+                )
+            )
+    return changes
+
+
+def _diff_response_header_schema(
+    loc: str, old_schema: dict, new_schema: dict
+) -> list[BreakingChange]:
+    """Flag type changes and enum narrowing in a response header's schema.
+
+    Clients parse documented headers, so a header that changes from an
+    integer to a string (or drops an enum value) breaks them the same way
+    a body schema change does. A header with no schema on either side has
+    nothing to compare.
+    """
+    changes: list[BreakingChange] = []
+    if not old_schema or not new_schema:
+        return changes
+    old_type = _schema_type(old_schema)
+    new_type = _schema_type(new_schema)
+    if old_type != new_type:
+        changes.append(
+            BreakingChange(
+                "response-header-type-changed",
+                loc,
+                f"type changed from {old_type} to {new_type}",
+            )
+        )
+    old_enum = set(old_schema.get("enum") or [])
+    new_enum = set(new_schema.get("enum") or [])
+    removed_values = sorted(old_enum - new_enum)
+    if old_enum and removed_values:
+        changes.append(
+            BreakingChange(
+                "response-header-enum-values-removed",
+                loc,
+                f"enum values removed: {', '.join(map(str, removed_values))}",
+            )
+        )
     return changes
 
 

@@ -26,6 +26,8 @@ and get a plain list of everything that can break an existing client.
   that accepts both JSON and XML is checked in both, not just the first)
 - Removed responses and response content types
 - Removed response headers
+- Response header schema changes (a header's type changing, or enum
+  values being removed; clients parse documented headers)
 - Response schema type changes
 - Removed required response properties
 - Response property type changes and narrowed enums

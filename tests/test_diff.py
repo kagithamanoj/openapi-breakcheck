@@ -1173,6 +1173,190 @@ def test_removed_response_does_not_double_report_headers():
     assert [c.kind for c in changes] == ["removed-response"]
 
 
+def test_response_header_type_changed():
+    old = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={"X-Total-Count": {"schema": {"type": "integer"}}}
+                    )
+                )
+            }
+        }
+    }
+    new = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={"X-Total-Count": {"schema": {"type": "string"}}}
+                    )
+                )
+            }
+        }
+    }
+    changes = diff_specs(old, new)
+    assert [c.kind for c in changes] == ["response-header-type-changed"]
+    assert "X-Total-Count" in changes[0].location
+    assert "response '200'" in changes[0].location
+    assert "integer" in changes[0].detail and "string" in changes[0].detail
+
+
+def test_response_header_enum_values_removed():
+    old = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={
+                            "X-Rate-Limit-Policy": {
+                                "schema": {
+                                    "type": "string",
+                                    "enum": ["standard", "premium"],
+                                }
+                            }
+                        }
+                    )
+                )
+            }
+        }
+    }
+    new = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={
+                            "X-Rate-Limit-Policy": {
+                                "schema": {"type": "string", "enum": ["standard"]}
+                            }
+                        }
+                    )
+                )
+            }
+        }
+    }
+    changes = diff_specs(old, new)
+    assert [c.kind for c in changes] == ["response-header-enum-values-removed"]
+    assert "X-Rate-Limit-Policy" in changes[0].location
+    assert "premium" in changes[0].detail
+
+
+def test_response_header_enum_widened_is_fine():
+    old = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={
+                            "X-Rate-Limit-Policy": {
+                                "schema": {"type": "string", "enum": ["standard"]}
+                            }
+                        }
+                    )
+                )
+            }
+        }
+    }
+    new = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={
+                            "X-Rate-Limit-Policy": {
+                                "schema": {
+                                    "type": "string",
+                                    "enum": ["standard", "premium"],
+                                }
+                            }
+                        }
+                    )
+                )
+            }
+        }
+    }
+    assert diff_specs(old, new) == []
+
+
+def test_response_header_schema_change_case_insensitive_match():
+    old = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={"X-Total-Count": {"schema": {"type": "integer"}}}
+                    )
+                )
+            }
+        }
+    }
+    new = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={"x-total-count": {"schema": {"type": "string"}}}
+                    )
+                )
+            }
+        }
+    }
+    changes = diff_specs(old, new)
+    assert [c.kind for c in changes] == ["response-header-type-changed"]
+
+
+def test_response_header_without_schema_is_fine():
+    old = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(headers={"X-Total-Count": {"description": "total"}})
+                )
+            }
+        }
+    }
+    new = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={"X-Total-Count": {"schema": {"type": "integer"}}}
+                    )
+                )
+            }
+        }
+    }
+    assert diff_specs(old, new) == []
+
+
+def test_response_header_unchanged_is_fine():
+    old = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={"X-Total-Count": {"schema": {"type": "integer"}}}
+                    )
+                )
+            }
+        }
+    }
+    new = {
+        "paths": {
+            "/u": {
+                "get": make_op(
+                    responses=response(
+                        headers={"X-Total-Count": {"schema": {"type": "integer"}}}
+                    )
+                )
+            }
+        }
+    }
+    assert diff_specs(old, new) == []
+
+
 def test_cli_exit_codes(tmp_path):
     import json
 
