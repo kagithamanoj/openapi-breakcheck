@@ -3,4 +3,4 @@
 from breakcheck.diff import BreakingChange, diff_specs, load_spec
 
 __all__ = ["BreakingChange", "diff_specs", "load_spec"]
-__version__ = "0.1.0"
+__version__ = "0.2.0"
